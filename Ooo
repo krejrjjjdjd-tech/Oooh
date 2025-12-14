@@ -1,0 +1,156 @@
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local GuiService = game:GetService("GuiService")
+local Player = game.Players.LocalPlayer
+local Camera = game.Workspace.CurrentCamera
+
+-- --- CONFIGURATION ---
+local TARGET_POS = {x = 450, y = 241}
+local WANTED_PREFIXES = {"myt", "sec", "ex"}
+local STOP_TEXT = "dis" 
+
+-- TP Coordinates
+local POS_A = Vector3.new(-471, 31, -31)
+local POS_B = Vector3.new(5, 31, 17)
+
+local FAST_SPEED = 0.08 
+local SLOW_SPEED = 0.8  
+local MIDDLE_CLICK_SPEED = 0.3 
+local TRIGGER_DISTANCE = 20 
+local BOX_SIZE = 50 
+
+-- --- UI SETUP ---
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "FinalAutomationV6"
+ScreenGui.Parent = Player:WaitForChild("PlayerGui")
+ScreenGui.IgnoreGuiInset = true
+
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Size = UDim2.new(0, 150, 0, 45)
+ToggleBtn.Position = UDim2.new(0.5, -75, 0.05, 0)
+ToggleBtn.Text = "SYSTEM OFF"
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+ToggleBtn.TextColor3 = Color3.new(1, 1, 1)
+ToggleBtn.Font = Enum.Font.GothamBold
+ToggleBtn.Parent = ScreenGui
+Instance.new("UICorner", ToggleBtn)
+
+-- --- LOGIC ---
+local isEnabled = false
+
+local function teleport(pos)
+    local char = Player.Character
+    if char and char:FindFirstChild("HumanoidRootPart") then
+        char.HumanoidRootPart.CFrame = CFrame.new(pos)
+    end
+end
+
+-- Function to find and force visibility on "dis" labels
+local function forceDisVisibility()
+    local pGui = Player:FindFirstChild("PlayerGui")
+    for _, v in pairs(pGui:GetDescendants()) do
+        if (v:IsA("TextLabel") or v:IsA("TextButton")) then
+            if string.find(string.lower(v.Text), STOP_TEXT) then
+                v.Visible = true
+                -- Also force parent visibility if it's a frame
+                if v.Parent:IsA("GuiObject") then
+                    v.Parent.Visible = true
+                end
+            end
+        end
+    end
+end
+
+local function isDisVisible()
+    local pGui = Player:FindFirstChild("PlayerGui")
+    for _, v in pairs(pGui:GetDescendants()) do
+        if (v:IsA("TextLabel") or v:IsA("TextButton")) and v.Visible then
+            if string.find(string.lower(v.Text), STOP_TEXT) then return true end
+        end
+    end
+    return false
+end
+
+local function isWantedWordNearby()
+    local char = Player.Character
+    if not char or not char:FindFirstChild("HumanoidRootPart") then return false end
+    local myPos = char.HumanoidRootPart.Position
+    for _, v in pairs(game.Workspace:GetDescendants()) do
+        if v:IsA("TextLabel") and v.Text ~= "" then
+            if v:FindFirstAncestorOfClass("BillboardGui") or v:FindFirstAncestorOfClass("SurfaceGui") then
+                local txt = string.lower(v.Text)
+                for _, prefix in pairs(WANTED_PREFIXES) do
+                    if string.sub(txt, 1, #prefix) == prefix then
+                        local part = v:FindFirstAncestorOfClass("Part") or v:FindFirstAncestorOfClass("MeshPart")
+                        if part and (myPos - part.Position).Magnitude <= TRIGGER_DISTANCE then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function doFixedClick(x, y)
+    local inset = GuiService:GetGuiInset()
+    VirtualInputManager:SendMouseButtonEvent(x, y + inset.Y, 0, true, game, 0)
+    task.wait(0.01)
+    VirtualInputManager:SendMouseButtonEvent(x, y + inset.Y, 0, false, game, 0)
+end
+
+local function doRandomMiddleClick()
+    local viewportSize = Camera.ViewportSize
+    local centerX, centerY = viewportSize.X / 2, viewportSize.Y / 2
+    local randomX = centerX + math.random(-BOX_SIZE/2, BOX_SIZE/2)
+    local randomY = centerY + math.random(-BOX_SIZE/2, BOX_SIZE/2)
+    VirtualInputManager:SendMouseButtonEvent(randomX, randomY, 0, true, game, 0)
+    task.wait(0.01)
+    VirtualInputManager:SendMouseButtonEvent(randomX, randomY, 0, false, game, 0)
+end
+
+ToggleBtn.MouseButton1Click:Connect(function()
+    isEnabled = not isEnabled
+    ToggleBtn.Text = isEnabled and "SYSTEM ON" or "SYSTEM OFF"
+    ToggleBtn.BackgroundColor3 = isEnabled and Color3.fromRGB(0, 150, 0) or Color3.fromRGB(40, 40, 40)
+    
+    if isEnabled then
+        forceDisVisibility()
+        teleport(POS_A)
+    end
+end)
+
+-- LOOP 1: Coordinate Clicker, TP Logic, and Forced Visibility
+task.spawn(function()
+    while true do
+        if isEnabled then
+            -- Keep "dis" visible constantly
+            forceDisVisibility()
+
+            local wantedFound = isWantedWordNearby()
+            if isDisVisible() and wantedFound then
+                -- TRIGGER TP SEQUENCE
+                teleport(POS_B)
+                task.wait(1) -- WAIT 1 SECOND AT POS B
+                teleport(POS_A)
+            elseif wantedFound then
+                doFixedClick(TARGET_POS.x, TARGET_POS.y)
+                task.wait(SLOW_SPEED)
+            else
+                doFixedClick(TARGET_POS.x, TARGET_POS.y)
+                task.wait(FAST_SPEED)
+            end
+        end
+        task.wait()
+    end
+end)
+
+-- LOOP 2: Random Middle Box Clicker (0.3s)
+task.spawn(function()
+    while true do
+        if isEnabled then
+            doRandomMiddleClick()
+        end
+        task.wait(MIDDLE_CLICK_SPEED)
+    end
+end)
